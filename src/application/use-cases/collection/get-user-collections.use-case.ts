@@ -50,7 +50,7 @@ export class GetUserCollectionsUseCase {
 
       const response: PaginationResponse<CollectionDto> = {
         items: collectionsDto,
-        totalItems: collectionsDto.length, // Para simplificar, usando o length. Em produção seria melhor ter um count separado
+        totalItems: collectionsDto.length, 
         page: pagination.page || 1,
         limit: pagination.limit || 10,
         totalPages: Math.ceil(collectionsDto.length / (pagination.limit || 10)),
