@@ -22,12 +22,12 @@ export class AzureBlobService {
     this.containerName = process.env.AZURE_STORAGE_CONTAINER || 'waste-images';
 
     if (!process.env.AZURE_STORAGE_CONNECTION_STRING) {
-      throw new Error('AZURE_STORAGE_CONNECTION_STRING não configurada');
+      throw new Error('AZURE_STORAGE_CONNECTION_STRING não configurada')
     }
 
     this.blobServiceClient = BlobServiceClient.fromConnectionString(
       process.env.AZURE_STORAGE_CONNECTION_STRING,
-    );
+    )
   }
 
  
