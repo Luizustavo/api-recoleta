@@ -61,6 +61,14 @@ async function bootstrap() {
     })
     .setGlobalPrefix(APP_ROUTE_PREFIX)
 
+  // 🔥 ADICIONE A CONFIGURAÇÃO DO CORS AQUI 🔥
+  app.enableCors({
+    origin: 'http://localhost:3000', // URL do seu frontend
+    methods: 'GET,HEAD,PUT,PATCH,POST,DELETE,OPTIONS',
+    credentials: true,
+    allowedHeaders: 'Content-Type, Authorization, X-Requested-With, Accept',
+  });
+
   const config = new DocumentBuilder()
     .setTitle('API Recoleta')
     .setDescription('API para gestão de coleta e reciclagem de resíduos')

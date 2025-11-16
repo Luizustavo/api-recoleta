@@ -1,88 +1,88 @@
-import { Injectable, Logger } from '@nestjs/common'
-import { BlobServiceClient } from '@azure/storage-blob'
-import { v4 as uuidv4 } from 'uuid'
-import * as sharp from 'sharp'
+import { Injectable, Logger } from '@nestjs/common';
+import { BlobServiceClient } from '@azure/storage-blob';
+import { v4 as uuidv4 } from 'uuid';
+import * as sharp from 'sharp';
+import * as path from 'path';
 
 @Injectable()
 export class AzureBlobService {
-  private readonly logger = new Logger(AzureBlobService.name)
-  private blobServiceClient: BlobServiceClient
-  private containerName = process.env.AZURE_STORAGE_CONTAINER || 'waste-images'
+  private readonly logger = new Logger(AzureBlobService.name);
+  private blobServiceClient: BlobServiceClient;
+  private containerName: string;
 
   constructor() {
+    // Carrega dotenv apenas se não estiver em produção
+    if (process.env.NODE_ENV !== 'production') {
+      require('dotenv').config({ path: path.resolve(__dirname, '..', '..', '.env') });
+      this.logger.log('Carregando .env local');
+    } else {
+      this.logger.log('Rodando em produção, usando Environment Variables');
+    }
+
+    this.containerName = process.env.AZURE_STORAGE_CONTAINER || 'waste-images';
+
     if (!process.env.AZURE_STORAGE_CONNECTION_STRING) {
       throw new Error('AZURE_STORAGE_CONNECTION_STRING não configurada')
     }
+
     this.blobServiceClient = BlobServiceClient.fromConnectionString(
       process.env.AZURE_STORAGE_CONNECTION_STRING,
     )
   }
 
+ 
   async uploadBase64Image(base64: string, folder = 'wastes'): Promise<string> {
-    try {
-      const buffer = Buffer.from(base64, 'base64')
+    const buffer = Buffer.from(base64, 'base64');
+    const { format } = await sharp(buffer).metadata();
 
-      const { format } = await sharp(buffer).metadata()
+    if (!format) throw new Error('Não foi possível detectar o formato da imagem');
 
-      if (!format) {
-        throw new Error('Não foi possível detectar o formato da imagem')
-      }
+    const extension = format;
+    const fileName = `${uuidv4()}.${extension}`;
+    const blobName = `${folder}/${fileName}`;
 
-      const mimeType = `image/${format}`
-      const extension = format
+    const containerClient = this.blobServiceClient.getContainerClient(this.containerName);
+    if (!(await containerClient.exists())) await containerClient.create();
 
-      const blobName = `${folder}/${uuidv4()}.${extension}`
-      const containerClient = this.blobServiceClient.getContainerClient(
-        this.containerName,
-      )
-      const blockBlobClient = containerClient.getBlockBlobClient(blobName)
+    const blockBlobClient = containerClient.getBlockBlobClient(blobName);
+    await blockBlobClient.uploadData(buffer, {
+      blobHTTPHeaders: { blobContentType: `image/${format}` },
+    });
 
-      await blockBlobClient.uploadData(buffer, {
-        blobHTTPHeaders: { blobContentType: mimeType },
-      })
-
-      return blobName
-    } catch (error) {
-      this.logger.error('Erro ao enviar imagem para Blob Storage', error)
-      throw error
-    }
+    this.logger.log('Imagem enviada para Blob Storage: ' + blobName);
+    return blobName;
   }
 
-  // Helper
-  private async streamToBuffer(
-    readableStream: NodeJS.ReadableStream,
-  ): Promise<Buffer> {
-    return new Promise((resolve, reject) => {
-      const chunks: Buffer[] = []
-      readableStream.on('data', (data) => chunks.push(data))
-      readableStream.on('end', () => resolve(Buffer.concat(chunks)))
-      readableStream.on('error', reject)
-    })
-  }
-
+  /** Download da imagem como Buffer */
   async downloadBlob(blobName: string): Promise<Buffer> {
-    const containerClient = this.blobServiceClient.getContainerClient(
-      this.containerName,
-    )
-    const blockBlobClient = containerClient.getBlockBlobClient(blobName)
+    const containerClient = this.blobServiceClient.getContainerClient(this.containerName);
+    const blockBlobClient = containerClient.getBlockBlobClient(blobName);
 
-    const exists = await blockBlobClient.exists()
-    if (!exists) {
-      throw new Error(`Blob "${blobName}" não encontrado.`)
+    this.logger.log('Tentando baixar blob: ' + blobName);
+
+    
+    const containerExists = await containerClient.exists();
+    this.logger.log(`Container "${this.containerName}" existe? ${containerExists}`);
+
+  
+    const blobExists = await blockBlobClient.exists();
+    this.logger.log(`Blob "${blobName}" existe? ${blobExists}`);
+
+    if (!blobExists) {
+      throw new Error('Blob não encontrado: ' + blobName);
     }
 
-    const downloadResponse = await blockBlobClient.download()
+    const downloadResponse = await blockBlobClient.download(0);
+    if (!downloadResponse.readableStreamBody) throw new Error('Stream do blob inválida');
 
-    if (!downloadResponse.readableStreamBody) {
-      throw new Error(`Erro ao baixar blob: stream não disponível`)
+    const stream = downloadResponse.readableStreamBody;
+    const chunks: Buffer[] = [];
+    for await (const chunk of stream) {
+      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk));
     }
 
-    const chunks: Buffer[] = []
-    for await (const chunk of downloadResponse.readableStreamBody) {
-      // Garante que chunk seja um Buffer
-      chunks.push(Buffer.isBuffer(chunk) ? chunk : Buffer.from(chunk))
-    }
-
-    return Buffer.concat(chunks)
+    this.logger.log('Download concluído: ' + blobName);
+    return Buffer.concat(chunks);
   }
+
 }

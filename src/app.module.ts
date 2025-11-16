@@ -1,8 +1,10 @@
-import { Module } from '@nestjs/common'
-import { PersistenceModule } from './infrastructure/persistence/persistence.module'
-import { TelemetryModule } from './infrastructure/telemetry/telemetry.module'
-import { PresentationModule } from './infrastructure/presentation/presentation.module'
-import { ConfigModule } from '@nestjs/config'
+import { Module } from '@nestjs/common';
+import { ConfigModule } from '@nestjs/config';
+import { TelemetryModule } from './infrastructure/telemetry/telemetry.module';
+import { PersistenceModule } from './infrastructure/persistence/persistence.module';
+import { PresentationModule } from './infrastructure/presentation/presentation.module';
+import { AzureBlobModule } from './infrastructure/storage/azure-blob.module';
+import { WasteImageController } from './infrastructure/storage/image.controller';
 
 @Module({
   imports: [
@@ -10,8 +12,9 @@ import { ConfigModule } from '@nestjs/config'
     TelemetryModule,
     PersistenceModule,
     PresentationModule,
+    AzureBlobModule, 
   ],
-  controllers: [],
+  controllers: [WasteImageController], 
   providers: [],
 })
 export class AppModule {}

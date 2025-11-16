@@ -8,6 +8,7 @@ import { AuthController } from './controllers/auth.controller'
 import { AddressController } from './controllers/address.controller'
 import { WasteController } from './controllers/waste.controller'
 import { CollectionController } from './controllers/collection.controller'
+import { RabbitMQModule } from '../queue/rabbitmq.module'; 
 import { CreateUserUseCase } from '@/application/use-cases/user/create-user.use-case'
 import { GetAllUsersUseCase } from '@/application/use-cases/user/get-all-users.use-case'
 import { GetUserByIdUseCase } from '@/application/use-cases/user/get-user-by-id.use-case'
@@ -39,6 +40,7 @@ import { WasteImageController } from './controllers/waste-image.controller'
     PersistenceModule,
     AuthModule,
     AzureBlobModule,
+    RabbitMQModule, 
     WinstonModule.forRoot(winstonConfig),
   ],
   controllers: [
@@ -47,7 +49,7 @@ import { WasteImageController } from './controllers/waste-image.controller'
     AddressController,
     WasteController,
     CollectionController,
-    WasteImageController
+    WasteImageController,
   ],
   providers: [
     GoogleLoginUseCase,

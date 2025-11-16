@@ -1,9 +1,12 @@
+// src/application/use-cases/waste/create-waste.use-case.ts
 import { Inject, Injectable, Logger } from '@nestjs/common';
+import { ClientProxy } from '@nestjs/microservices';
 
 import { ReturnBaseDTO } from '../../dtos/base/return-base.dto';
 import { CreateWasteDto } from '../../dtos/waste/create-waste.dto';
 import { WasteDto } from '../../dtos/waste/waste.dto';
 import { WasteMapper } from '../../mapper/waste.mapper';
+import { IMAGE_UPLOAD_SERVICE } from '@/infrastructure/queue/rabbitmq.module';
 
 import { WasteEntity } from '../../../domain/entities/waste.entity';
 import { AddressEntity } from '../../../domain/entities/address.entity';
@@ -14,7 +17,6 @@ import {
   ADDRESS_REPOSITORY_TOKEN,
   WASTE_REPOSITORY_TOKEN,
 } from '../../../infrastructure/persistence/constants';
-import { AzureBlobService } from '@/infrastructure/storage/azure-blob.service';
 
 interface CreateWasteRequest {
   createWasteDto: CreateWasteDto;
@@ -30,17 +32,17 @@ export class CreateWasteUseCase {
     private readonly wasteRepository: WasteRepositoryInterface,
     @Inject(ADDRESS_REPOSITORY_TOKEN)
     private readonly addressRepository: AddressRepositoryInterface,
-    private readonly azureBlobService: AzureBlobService,
-  ) { }
+    @Inject(IMAGE_UPLOAD_SERVICE)
+    private readonly rabbitClient: ClientProxy, // RabbitMQ client
+  ) {}
 
   async execute(request: CreateWasteRequest): Promise<ReturnBaseDTO<WasteDto>> {
     try {
       const { createWasteDto, userId } = request;
       this.logger.log(`Creating waste for user ${userId}`);
 
-      // Buscar endereços existentes
+      // 1️⃣ Verifica se o endereço já existe
       const existingAddresses = await this.addressRepository.findAllByUserId(userId);
-
       let address = existingAddresses.find(
         (addr) =>
           addr.street === createWasteDto.address.street &&
@@ -50,55 +52,25 @@ export class CreateWasteUseCase {
           addr.zipCode === createWasteDto.address.zipCode,
       );
 
+      // 2️⃣ Cria novo endereço se não existir
       if (!address) {
         const addressEntity = new AddressEntity({
-          street: createWasteDto.address.street,
-          number: createWasteDto.address.number,
-          city: createWasteDto.address.city,
-          state: createWasteDto.address.state,
+          ...createWasteDto.address,
           country: 'Brasil',
-          zipCode: createWasteDto.address.zipCode,
-          latitude: createWasteDto.address.latitude,
-          longitude: createWasteDto.address.longitude,
           userId,
         });
-
         address = await this.addressRepository.create(addressEntity);
         this.logger.log(`Created new address with ID: ${address.id}`);
       } else {
         this.logger.log(`Using existing address with ID: ${address.id}`);
       }
 
-      // Upload de imagens e geração de URLs seguras
-      const imageUrls: string[] = [];
-      if (createWasteDto.waste.images?.length) {
-        for (const base64Image of createWasteDto.waste.images) {
-          try {
-            const blobName = await this.azureBlobService.uploadBase64Image(base64Image);
-            // gera URL para o endpoint seguro do backend
-            const imageUrl = `/api/waste-image/${blobName}`;
-            imageUrls.push(imageUrl);
-          } catch (imgError) {
-            this.logger.error(`Erro ao enviar imagem, pulando esta imagem: ${imgError}`);
-            // continua com as demais imagens
-          }
-        }
-      }
-
-
+      // 3️⃣ Cria a entidade Waste
       const discardDateTime = new Date(createWasteDto.waste.discardDate);
-
-      // Criar entidade do resíduo
       const wasteEntity = new WasteEntity({
-        wasteType: createWasteDto.waste.wasteType,
-        weight: createWasteDto.waste.weight,
-        quantity: createWasteDto.waste.quantity,
-        unit: createWasteDto.waste.unit,
-        condition: createWasteDto.waste.condition,
-        hasPackaging: createWasteDto.waste.hasPackaging,
+        ...createWasteDto.waste,
         discardDate: discardDateTime,
-        additionalDescription: createWasteDto.waste.additionalDescription,
-        images: imageUrls, // URLs prontas para o front
+        images: [], // As imagens serão preenchidas pelo worker
         userId,
         addressId: address.id,
       });
@@ -106,8 +78,21 @@ export class CreateWasteUseCase {
       const createdWaste = await this.wasteRepository.create(wasteEntity);
       this.logger.log(`Created waste with ID: ${createdWaste.id}`);
 
-      const wasteDto = WasteMapper.toDto(createdWaste);
+      // 4️⃣ Envio assíncrono de imagens para RabbitMQ (não bloqueia a API)
+      if (createWasteDto.waste.images?.length) {
+        createWasteDto.waste.images.forEach((base64Image) => {
+          const message = {
+            base64Image,
+            userId,
+            wasteId: createdWaste.id, // vincula a imagem ao resíduo
+          };
+          this.rabbitClient.emit('upload_image', message);
+          this.logger.log(`Sent image to RabbitMQ for async processing`);
+        });
+      }
 
+      // 5️⃣ Retorna DTO
+      const wasteDto = WasteMapper.toDto(createdWaste);
       return {
         success: true,
         data: wasteDto,
@@ -116,7 +101,6 @@ export class CreateWasteUseCase {
       };
     } catch (error) {
       this.logger.error(`Error creating waste: ${error}`);
-
       return {
         success: false,
         data: null,
