@@ -35,12 +35,18 @@ import { RedisCacheInterceptor } from './interceptors/cache.interceptor';
 import { CacheCleanerService } from './cache/cache-cleaner.service';
 import { APP_INTERCEPTOR } from '@nestjs/core';
 import { RedisModule } from './redis/redis.module';
+import { GoogleLoginUseCase } from '@/application/use-cases/auth/google-login.use-case'
+import { FacebookLoginUseCase } from '@/application/use-cases/auth/facebook-login.use-case'
+import { AzureBlobModule } from '../storage/azure-blob.module'
+import { WasteImageController } from './controllers/waste-image.controller'
+
 
 @Module({
   imports: [
     PersistenceModule,
     AuthModule,
     RedisModule,
+    AzureBlobModule,
     WinstonModule.forRoot(winstonConfig),
   ],
   controllers: [
@@ -49,6 +55,7 @@ import { RedisModule } from './redis/redis.module';
     AddressController,
     WasteController,
     CollectionController,
+    WasteImageController
   ],
   providers: [
 
@@ -57,6 +64,8 @@ import { RedisModule } from './redis/redis.module';
       useClass: RedisCacheInterceptor,
     },
     CacheCleanerService,
+    GoogleLoginUseCase,
+    FacebookLoginUseCase,
     CreateUserUseCase,
     GetAllUsersUseCase,
     GetUserByIdUseCase,
