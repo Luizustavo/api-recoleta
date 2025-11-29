@@ -19,7 +19,7 @@ export class RedisCacheInterceptor implements NestInterceptor {
 
   constructor(
     @Inject('REDIS_CLIENT') private readonly redisClient: Redis,
-  ) {}
+  ) { }
 
   private generateCacheKey(context: ExecutionContext): string {
     const request = context.switchToHttp().getRequest();
@@ -29,10 +29,11 @@ export class RedisCacheInterceptor implements NestInterceptor {
     const query = request.query || {};
     const sortedQuery: Record<string, string> = {};
     Object.keys(query)
-      .sort()
+      .sort((a, b) => a.localeCompare(b))
       .forEach((key) => {
         sortedQuery[key] = String(query[key]);
       });
+
 
     return `cache:${userId}:${path}:${JSON.stringify(sortedQuery)}`;
   }
